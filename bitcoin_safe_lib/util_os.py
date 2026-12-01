@@ -169,7 +169,8 @@ def _reveal_via_portal(filename: Path) -> bool:
             bus: QDBusConnection = QDBusConnection.sessionBus()
             reply = bus.call(message, QDBus.CallMode.Block, 3000)
             return reply.type() == QDBusMessage.MessageType.ReplyMessage
-    except Exception:
+    except Exception as e:
+        print(f"Error revealing file via desktop portal: {e}")
         return False
 
 
