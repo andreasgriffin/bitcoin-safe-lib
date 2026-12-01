@@ -68,8 +68,8 @@ class SpinningButton(QPushButton):
       - enable_button() is called manually.
     """
 
-    signal_started_spinning = pyqtSignal()
-    signal_stopped_spinning = pyqtSignal()
+    signal_started_spinning = pyqtSignal()  # type: ignore
+    signal_stopped_spinning = pyqtSignal()  # type: ignore
 
     def __init__(
         self,
