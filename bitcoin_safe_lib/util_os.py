@@ -154,12 +154,35 @@ def xdg_open_file(filename: Path, is_text_file=False):
         subprocess.call(shlex.split(f'xdg-open "{filename}"'), env=linux_env())
 
 
+def _reveal_via_portal(filename: Path) -> bool:
+    try:
+        from PyQt6.QtDBus import QDBus, QDBusConnection, QDBusMessage, QDBusUnixFileDescriptor
+
+        with filename.open("rb") as file:
+            message: QDBusMessage = QDBusMessage.createMethodCall(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.OpenURI",
+                "OpenDirectory",
+            )
+            message.setArguments(["", QDBusUnixFileDescriptor(file.fileno()), {}])
+            bus: QDBusConnection = QDBusConnection.sessionBus()
+            reply = bus.call(message, QDBus.CallMode.Block, 3000)
+            return reply.type() == QDBusMessage.MessageType.ReplyMessage
+    except Exception as e:
+        print(f"Error revealing file via desktop portal: {e}")
+        return False
+
+
 def show_file_in_explorer(filename: Path) -> None:
     try:
         if platform.system() == "Windows":
             subprocess.Popen(["explorer", "/select,", filename])
         elif platform.system() == "Darwin":
             subprocess.Popen(["open", "-R", filename])
+        elif platform.system() == "Linux" and Path("/.flatpak-info").is_file():
+            if not _reveal_via_portal(filename):
+                subprocess.Popen(["xdg-open", filename.absolute().parent])
         else:  # Linux
             desktop_session = os.environ.get("XDG_CURRENT_DESKTOP")
             if desktop_session and "KDE" in desktop_session:

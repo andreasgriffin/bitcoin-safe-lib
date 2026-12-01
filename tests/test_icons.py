@@ -6,13 +6,13 @@ import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QPalette
 from PyQt6.QtWidgets import QApplication
-
+from PyQt6.QtCore import QCoreApplication, Qt
 from bitcoin_safe_lib.gui.qt.icons import SvgTools
 
 
 @pytest.fixture()
 def qapp() -> QApplication:
-    app = QApplication.instance()
+    app: QCoreApplication | None = QApplication.instance()
     if app is None:
         app = QApplication([])
     assert isinstance(app, QApplication)

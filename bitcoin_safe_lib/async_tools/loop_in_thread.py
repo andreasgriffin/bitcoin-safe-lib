@@ -50,7 +50,7 @@ class _GuiInvoker(QObject):
     Queues function calls onto the Qt main thread via a signal/slot.
     """
 
-    invoke = pyqtSignal(object, tuple)
+    invoke = pyqtSignal(object, tuple)  # type: ignore
 
     def __init__(self):
         super().__init__()
