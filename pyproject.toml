@@ -5,7 +5,7 @@ line-length = 110
 
 [tool.poetry]
 name = "bitcoin-safe-lib"
-version = "3.0.0"
+version = "4.0.0"
 authors = ["andreasgriffin <andreasgriffin@proton.me>"]
 license = "GPL-3.0"
 readme = "README.md"
@@ -13,10 +13,12 @@ description = "Python tools and library"
 homepage = "https://github.com/andreasgriffin"
 
 [tool.poetry.dependencies]
-python = ">=3.12,<4"
+python = ">=3.12,<3.16"
 numpy = "2.2.1" # error in wine/pyinstaller when increased
 pyqt6 = "^6.9.0"
 bdkpython ="^3.2.0"
+base58 = "^2.1.1"
+hwi = { git = "https://github.com/bitcoin-core/HWI.git", branch = "master" }
 cryptography = ">=46.0.5"
 packaging = "^26.2"
 
