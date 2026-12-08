@@ -14,7 +14,7 @@ homepage = "https://github.com/andreasgriffin"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.16"
-numpy = "2.2.1" # error in wine/pyinstaller when increased
+numpy = "^2.2.1"
 pyqt6 = "^6.9.0"
 bdkpython ="^3.2.0"
 base58 = "^2.1.1"
