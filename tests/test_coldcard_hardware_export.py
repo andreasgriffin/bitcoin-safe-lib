@@ -11,25 +11,20 @@ from bitcoin_safe_lib.bitcoin_data.signer_info import SignerInfo
 from bitcoin_safe_lib.bitcoin_data.utils import DecodingException, WrongNetwork
 
 
-EXPORT: dict[str, Any] = {
-    "seed_version": 17,
-    "use_encryption": False,
-    "wallet_type": "standard",
-    "keystore": {
-        "type": "hardware",
-        "hw_type": "coldcard",
-        "label": "Coldcard Import 38B19E38",
-        "ckcc_xfp": 949924152,
-        "ckcc_xpub": "tpubD6NzVbkrYhZ4Y6ihVfBro286abBgrVUco9ukgakmUDjGzntK1kvpEkrFfUsmkqTskG7Dbhbk1EseNhJ57ZeXppPzrGUp6raLGdQGYbBPzRf",
-        "derivation": "m/84h/1h/0h",
-        "xpub": "vpub5YjH3Yf9g4urXPB8kYcqXikdRfzp7U7dGiUdvPgpcFaouCVb8DH4xg4aGyGswT7VfrN9UzAU7T5mjGTq2xygP7nTtg4wd981Gp59kP4adWz",
-    },
-}
+# The supplied Electrum and BlueWallet examples have identical JSON payloads.
+ELECTRUM_AND_BLUEWALLET_JSON = '{"seed_version": 17, "use_encryption": false, "wallet_type": "standard", "keystore": {"type": "hardware", "hw_type": "coldcard", "label": "Coldcard Import 38B19E38", "ckcc_xfp": 949924152, "ckcc_xpub": "tpubD6NzVbkrYhZ4Y6ihVfBro286abBgrVUco9ukgakmUDjGzntK1kvpEkrFfUsmkqTskG7Dbhbk1EseNhJ57ZeXppPzrGUp6raLGdQGYbBPzRf", "derivation": "m/84h/1h/0h", "xpub": "vpub5YjH3Yf9g4urXPB8kYcqXikdRfzp7U7dGiUdvPgpcFaouCVb8DH4xg4aGyGswT7VfrN9UzAU7T5mjGTq2xygP7nTtg4wd981Gp59kP4adWz"}}'
+EXPORT: dict[str, Any] = json.loads(ELECTRUM_AND_BLUEWALLET_JSON)
 
 
 @pytest.mark.parametrize("quoted", [False, True])
-def test_coldcard_bluewallet_export(quoted):
-    source = json.dumps(EXPORT)
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(ELECTRUM_AND_BLUEWALLET_JSON, id="electrum"),
+        pytest.param(ELECTRUM_AND_BLUEWALLET_JSON, id="bluewallet"),
+    ],
+)
+def test_coldcard_electrum_and_bluewallet_export(source, quoted):
     if quoted:
         source = f"'{source}'"
     data = Data.from_str(source, network=bdk.Network.TESTNET4)
