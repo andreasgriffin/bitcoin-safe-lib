@@ -1,0 +1,102 @@
+import json
+from copy import deepcopy
+from typing import Any
+
+import base58
+import bdkpython as bdk
+import pytest
+
+from bitcoin_safe_lib.bitcoin_data.data import Data, DataType
+from bitcoin_safe_lib.bitcoin_data.signer_info import SignerInfo
+from bitcoin_safe_lib.bitcoin_data.utils import DecodingException, WrongNetwork
+
+
+EXPORT: dict[str, Any] = {
+    "seed_version": 17,
+    "use_encryption": False,
+    "wallet_type": "standard",
+    "keystore": {
+        "type": "hardware",
+        "hw_type": "coldcard",
+        "label": "Coldcard Import 38B19E38",
+        "ckcc_xfp": 949924152,
+        "ckcc_xpub": "tpubD6NzVbkrYhZ4Y6ihVfBro286abBgrVUco9ukgakmUDjGzntK1kvpEkrFfUsmkqTskG7Dbhbk1EseNhJ57ZeXppPzrGUp6raLGdQGYbBPzRf",
+        "derivation": "m/84h/1h/0h",
+        "xpub": "vpub5YjH3Yf9g4urXPB8kYcqXikdRfzp7U7dGiUdvPgpcFaouCVb8DH4xg4aGyGswT7VfrN9UzAU7T5mjGTq2xygP7nTtg4wd981Gp59kP4adWz",
+    },
+}
+
+
+@pytest.mark.parametrize("quoted", [False, True])
+def test_coldcard_bluewallet_export(quoted):
+    source = json.dumps(EXPORT)
+    if quoted:
+        source = f"'{source}'"
+    data = Data.from_str(source, network=bdk.Network.TESTNET4)
+    assert data.data_type == DataType.SignerInfo
+    assert data.data.fingerprint == "38b19e38"
+    assert data.data.key_origin == "m/84h/1h/0h"
+    assert (
+        data.data.xpub
+        == "tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa"
+    )
+    assert data.data.derivation_path is None
+    descriptor = bdk.Descriptor(
+        f"wpkh([{data.data.fingerprint}/84h/1h/0h]{data.data.xpub}/0/*)", bdk.NetworkKind.TEST
+    )
+    assert (
+        str(descriptor.derive_address(0, bdk.Network.TESTNET4))
+        == "tb1qv45xankrnlvfd63l2vy3fcprwmguglu6jpeze2"
+    )
+
+
+def test_coldcard_bluewallet_wrong_network():
+    with pytest.raises(WrongNetwork):
+        Data.from_str(json.dumps(EXPORT), network=bdk.Network.BITCOIN)
+
+
+def test_signer_descriptor_requires_origin():
+    normalized = Data.from_str(json.dumps(EXPORT), bdk.Network.TESTNET4).data.xpub
+    with pytest.raises(ValueError, match="origin and fingerprint"):
+        SignerInfo.decode_descriptor_as_signer_info(f"wpkh({normalized}/0/*)", bdk.Network.TESTNET4)
+
+
+@pytest.mark.parametrize(
+    "network", [bdk.Network.TESTNET, bdk.Network.TESTNET4, bdk.Network.SIGNET, bdk.Network.REGTEST]
+)
+def test_coldcard_bluewallet_test_networks(network):
+    assert Data.from_str(json.dumps(EXPORT), network=network).data.fingerprint == "38b19e38"
+
+
+def test_coldcard_bluewallet_mainnet():
+    wallet = deepcopy(EXPORT)
+    for key_name, version in [("ckcc_xpub", "0488b21e"), ("xpub", "04b24746")]:
+        payload = base58.b58decode_check(wallet["keystore"][key_name])
+        wallet["keystore"][key_name] = base58.b58encode_check(bytes.fromhex(version) + payload[4:]).decode()
+    data = Data.from_str(json.dumps(wallet), bdk.Network.BITCOIN)
+    assert data.data.xpub.startswith("xpub")
+    assert data.data.fingerprint == "38b19e38"
+    with pytest.raises(WrongNetwork):
+        Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("ckcc_xfp", 949924153, "fingerprint does not match"),
+        ("ckcc_xfp", True, "Invalid Coldcard master fingerprint"),
+        ("ckcc_xfp", -1, "Invalid Coldcard master fingerprint"),
+        ("ckcc_xfp", 0x100000000, "Invalid Coldcard master fingerprint"),
+        ("ckcc_xpub", "invalid", "Invalid Coldcard extended public key"),
+        ("xpub", EXPORT["keystore"]["xpub"][:-1] + "A", "Invalid Coldcard extended public key"),
+        ("derivation", "m/84h/1h/1h", "account key does not match"),
+        ("derivation", "m/84h/1h", "account key does not match"),
+        ("derivation", "m/2147483648h/1h/0h", "Invalid Coldcard derivation path"),
+        ("derivation", "m/84h/1h/*", "Invalid Coldcard derivation path"),
+    ],
+)
+def test_coldcard_bluewallet_rejects_invalid_metadata(field, value, error):
+    wallet = deepcopy(EXPORT)
+    wallet["keystore"][field] = value
+    with pytest.raises(DecodingException, match=error):
+        Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
