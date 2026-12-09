@@ -50,6 +50,66 @@ def test_coldcard_bluewallet_wrong_network():
         Data.from_str(json.dumps(EXPORT), network=bdk.Network.BITCOIN)
 
 
+@pytest.mark.parametrize("metadata", ["missing", "different", "invalid"])
+def test_keystore_detection_ignores_optional_device_metadata(metadata):
+    wallet = deepcopy(EXPORT)
+    keystore = wallet["keystore"]
+    for field in ("hw_type", "type", "ckcc_xpub", "label"):
+        if metadata == "missing":
+            del keystore[field]
+        else:
+            keystore[field] = "another-device" if metadata == "different" else {"invalid": True}
+    wallet["wallet_type"] = {"unrelated": True}
+    data = Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
+    assert data.data_type == DataType.SignerInfo
+    assert data.data.fingerprint == "38b19e38"
+    assert data.data.key_origin == "m/84h/1h/0h"
+
+
+@pytest.mark.parametrize("nested", [True, False])
+def test_electrum_keystore_with_root_fingerprint(nested):
+    keystore = {
+        "root_fingerprint": "38B19E38",
+        "derivation": "m/84h/1h/0h",
+        "xpub": EXPORT["keystore"]["xpub"],
+        "hw_type": "trezor",
+    }
+    data = Data.from_str(json.dumps({"keystore": keystore} if nested else keystore), bdk.Network.TESTNET4)
+    assert data.data_type == DataType.SignerInfo
+    assert data.data.fingerprint == "38b19e38"
+    assert data.data.key_origin == "m/84h/1h/0h"
+
+
+def test_conflicting_keystore_fingerprints_are_rejected():
+    wallet = deepcopy(EXPORT)
+    wallet["keystore"]["root_fingerprint"] = "deadbeef"
+    with pytest.raises(DecodingException, match="fingerprint"):
+        Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
+
+
+def test_matching_keystore_fingerprint_formats_are_accepted():
+    wallet = deepcopy(EXPORT)
+    wallet["keystore"]["root_fingerprint"] = "38B19E38"
+    assert Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4).data.fingerprint == "38b19e38"
+
+
+@pytest.mark.parametrize("field", ["ckcc_xfp", "derivation", "xpub"])
+def test_keystore_without_required_signer_information_is_not_recognized(field):
+    wallet = deepcopy(EXPORT)
+    del wallet["keystore"][field]
+    with pytest.raises(DecodingException):
+        Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
+
+
+@pytest.mark.parametrize("fingerprint", ["nothex01", "1234", 12345678])
+def test_invalid_root_fingerprint_is_rejected(fingerprint):
+    wallet = deepcopy(EXPORT)
+    del wallet["keystore"]["ckcc_xfp"]
+    wallet["keystore"]["root_fingerprint"] = fingerprint
+    with pytest.raises(DecodingException, match="fingerprint"):
+        Data.from_str(json.dumps(wallet), bdk.Network.TESTNET4)
+
+
 def test_signer_descriptor_requires_origin():
     normalized = Data.from_str(json.dumps(EXPORT), bdk.Network.TESTNET4).data.xpub
     with pytest.raises(ValueError, match="origin and fingerprint"):
@@ -78,16 +138,14 @@ def test_coldcard_bluewallet_mainnet():
 @pytest.mark.parametrize(
     ("field", "value", "error"),
     [
-        ("ckcc_xfp", 949924153, "fingerprint does not match"),
-        ("ckcc_xfp", True, "Invalid Coldcard master fingerprint"),
-        ("ckcc_xfp", -1, "Invalid Coldcard master fingerprint"),
-        ("ckcc_xfp", 0x100000000, "Invalid Coldcard master fingerprint"),
-        ("ckcc_xpub", "invalid", "Invalid Coldcard extended public key"),
-        ("xpub", EXPORT["keystore"]["xpub"][:-1] + "A", "Invalid Coldcard extended public key"),
+        ("ckcc_xfp", True, "Invalid keystore master fingerprint"),
+        ("ckcc_xfp", -1, "Invalid keystore master fingerprint"),
+        ("ckcc_xfp", 0x100000000, "Invalid keystore master fingerprint"),
+        ("xpub", EXPORT["keystore"]["xpub"][:-1] + "A", "Invalid keystore extended public key"),
         ("derivation", "m/84h/1h/1h", "account key does not match"),
         ("derivation", "m/84h/1h", "account key does not match"),
-        ("derivation", "m/2147483648h/1h/0h", "Invalid Coldcard derivation path"),
-        ("derivation", "m/84h/1h/*", "Invalid Coldcard derivation path"),
+        ("derivation", "m/2147483648h/1h/0h", "Invalid keystore derivation path"),
+        ("derivation", "m/84h/1h/*", "Invalid keystore derivation path"),
     ],
 )
 def test_coldcard_bluewallet_rejects_invalid_metadata(field, value, error):
