@@ -33,15 +33,20 @@ def test_coldcard_bitcoin_core_export():
     assert signer.derivation_path == "/<0;1>/*"
 
 
-@pytest.mark.parametrize("network", [bdk.Network.BITCOIN, bdk.Network.TESTNET, bdk.Network.REGTEST])
-def test_bitcoin_core_export_wrong_network(network):
+def test_bitcoin_core_export_wrong_network():
     with pytest.raises(WrongNetwork):
-        Data.from_str(EXPORT, network=network)
+        Data.from_str(EXPORT, network=bdk.Network.BITCOIN)
 
 
-@pytest.mark.parametrize("method", ["importdescriptors", "importmulti"])
-def test_standalone_bitcoin_core_command(method):
-    command = next(line for line in EXPORT.splitlines() if line.startswith(method + " "))
+@pytest.mark.parametrize(
+    "network", [bdk.Network.TESTNET, bdk.Network.TESTNET4, bdk.Network.SIGNET, bdk.Network.REGTEST]
+)
+def test_selected_test_network_is_used(network):
+    assert Data.from_str(EXPORT, network=network).data.is_multipath()
+
+
+def test_standalone_bitcoin_core_command():
+    command = next(line for line in EXPORT.splitlines() if line.startswith("importdescriptors "))
     data = Data.from_str(command, network=bdk.Network.TESTNET4)
     assert data.data_type == DataType.Descriptor
     assert data.data.is_multipath()
@@ -58,24 +63,30 @@ def test_inconsistent_bitcoin_core_commands_are_rejected():
         Data.from_str(changed, network=bdk.Network.TESTNET4)
 
 
-def test_mismatched_importmulti_is_rejected():
+def test_mismatched_importmulti_is_ignored():
     before, after = EXPORT.split("importmulti ", 1)
     after = after.replace("/1/*)#3zqeqyt2", "/0/*)#qk9ca3mj", 1)
-    with pytest.raises(InconsistentDescriptors):
-        Data.from_str(before + "importmulti " + after, network=bdk.Network.TESTNET4)
+    assert Data.from_str(before + "importmulti " + after, network=bdk.Network.TESTNET4).data.is_multipath()
 
 
-def test_import_commands_with_different_valid_wallets_are_rejected():
-    lines = EXPORT.splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith("importmulti "):
-            entries = json.loads(line[len("importmulti '") : -1])
-            for entry in entries:
-                original = entry["desc"].split("#")[0]
-                entry["desc"] = str(bdk.Descriptor(f"sh({original})", bdk.NetworkKind.TEST))
-            lines[index] = f"importmulti '{json.dumps(entries)}'"
-    with pytest.raises(InconsistentDescriptors, match="commands contain different"):
-        Data.from_str("\n".join(lines), network=bdk.Network.TESTNET4)
+def test_duplicate_importdescriptors_commands_are_rejected():
+    command = next(line for line in EXPORT.splitlines() if line.startswith("importdescriptors "))
+    with pytest.raises(DecodingException, match="exactly one"):
+        Data.from_str(EXPORT + "\n" + command, network=bdk.Network.TESTNET4)
+
+
+def test_reversed_descriptor_order():
+    command = next(line for line in EXPORT.splitlines() if line.startswith("importdescriptors "))
+    entries = json.loads(command[len("importdescriptors '") : -1])
+    entries.reverse()
+    data = Data.from_str(f"importdescriptors '{json.dumps(entries)}'", network=bdk.Network.TESTNET4)
+    assert data.data.is_multipath()
+
+
+def test_importmulti_only_is_not_recognized():
+    command = next(line for line in EXPORT.splitlines() if line.startswith("importmulti "))
+    with pytest.raises(DecodingException):
+        Data.from_str(command, network=bdk.Network.TESTNET4)
 
 
 def test_descriptor_key_network_is_checked_without_chain_header():
