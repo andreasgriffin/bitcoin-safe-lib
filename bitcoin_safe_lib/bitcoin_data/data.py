@@ -13,6 +13,7 @@ import base58
 import bdkpython as bdk
 
 from bitcoin_safe_lib.bitcoin_data.converter_xpub import ConverterXpub
+from bitcoin_safe_lib.bitcoin_data.keystore_export import try_decode_keystore_signer_info
 from bitcoin_safe_lib.bitcoin_data.multipath_descriptor import (
     convert_to_bdk_descriptor,
     convert_to_multipath_descriptor,
@@ -514,6 +515,9 @@ class ConverterSignerInfo:
         Raises:
             WrongNetwork: If the input is valid signer info for a different network.
         """
+        if signer_info := try_decode_keystore_signer_info(s, network):
+            return signer_info
+
         signer_info = None
         try:
             signer_info = SignerInfo.from_str(s, network=network)
