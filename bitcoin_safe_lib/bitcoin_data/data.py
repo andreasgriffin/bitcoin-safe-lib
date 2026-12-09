@@ -26,6 +26,7 @@ from bitcoin_safe_lib.bitcoin_data.utils import (
     WrongNetwork,
     serialized_to_hex,
 )
+from bitcoin_safe_lib.bitcoin_data.wasabi_export import try_decode_coldcard_wasabi_export
 from bitcoin_safe_lib.gui.qt.i18n import translate
 
 BITCOIN_BIP21_URI_SCHEME = "bitcoin"
@@ -514,6 +515,9 @@ class ConverterSignerInfo:
         Raises:
             WrongNetwork: If the input is valid signer info for a different network.
         """
+        if signer_info := try_decode_coldcard_wasabi_export(s, network):
+            return signer_info
+
         signer_info = None
         try:
             signer_info = SignerInfo.from_str(s, network=network)
