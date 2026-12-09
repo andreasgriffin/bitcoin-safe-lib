@@ -6,6 +6,21 @@ from bitcoin_safe_lib.bitcoin_data.utils import WrongNetwork
 from bitcoin_safe_lib.bitcoin_data.signer_info import SignerInfo
 
 
+def test_testnet4_signer_descriptor_network():
+    descriptor = "wpkh([38b19e38/84h/1h/0h]tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/0/*)"
+    signer = SignerInfo.decode_descriptor_as_signer_info(descriptor, bdk.Network.TESTNET4)
+    assert signer.fingerprint == "38b19e38"
+    assert signer.key_origin == "m/84h/1h/0h"
+    with pytest.raises(WrongNetwork):
+        SignerInfo.decode_descriptor_as_signer_info(descriptor, bdk.Network.BITCOIN)
+
+
+def test_signer_descriptor_requires_origin():
+    descriptor = "wpkh(tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/0/*)"
+    with pytest.raises(ValueError, match="origin and fingerprint"):
+        SignerInfo.decode_descriptor_as_signer_info(descriptor, bdk.Network.TESTNET4)
+
+
 def test_SignerInfo():
     # test SignerInfo
     s = "[a42c6dd3/84'/1'/0']tpubDDnGNapGEY6AZAdQbfRJgMg9fvz8pUBrLwvyvUqEgcUfgzM6zc2eVK4vY9x9L5FJWdX8WumXuLEDV5zDZnTfbn87vLe9XceCFwTu9so9Kks"
