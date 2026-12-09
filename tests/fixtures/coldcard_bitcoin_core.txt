@@ -1,0 +1,31 @@
+# Bitcoin Core Wallet Import File
+
+https://github.com/Coldcard/firmware/blob/master/docs/bitcoin-core-usage.md
+
+## For wallet with master key fingerprint: 38B19E38
+
+Wallet operates on blockchain: Bitcoin Testnet 4
+
+## Bitcoin Core RPC
+
+The following command can be entered after opening Window -> Console
+in Bitcoin Core, or using bitcoin-cli:
+
+importdescriptors '[{"active": true, "timestamp": "now", "range": [0, 100], "internal": false, "desc": "wpkh([38b19e38/84h/1h/0h]tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/0/*)#qk9ca3mj"}, {"active": true, "timestamp": "now", "range": [0, 100], "internal": true, "desc": "wpkh([38b19e38/84h/1h/0h]tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/1/*)#3zqeqyt2"}]'
+
+> **NOTE** If your UTXO was created before generating `importdescriptors` command, you should adjust the value of `timestamp` before executing command in bitcoin core.
+  By default it is set to `now` meaning do not rescan the blockchain. If approximate time of UTXO creation is known - adjust `timestamp` from `now` to UNIX epoch time.
+  0 can be specified to scan the entire blockchain. Alternatively `rescanblockchain` command can be used after executing importdescriptors command.
+
+### Bitcoin Core before v0.21.0
+
+This command can be used on older versions, but it is not as robust
+and "importdescriptors" should be prefered if possible:
+
+importmulti '[{"range": [0, 1000], "timestamp": "now", "keypool": true, "watchonly": true, "desc": "wpkh([38b19e38/84h/1h/0h]tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/0/*)#qk9ca3mj", "internal": false}, {"range": [0, 1000], "timestamp": "now", "keypool": true, "watchonly": true, "desc": "wpkh([38b19e38/84h/1h/0h]tpubDCmSB7pfghxGVmkDsTBB9pH16jPMz6bgea7NqjXjiB6TkgnkhkTHMF3gZRGqTmNaH38fbWsTZscvC2BZsDews2bxgxD6UVRDQDnrHcpZXqa/1/*)#3zqeqyt2", "internal": true}]'
+
+## Resulting Addresses (first 3)
+
+m/84h/1h/0h/0/0 => tb1qv45xankrnlvfd63l2vy3fcprwmguglu6jpeze2
+m/84h/1h/0h/0/1 => tb1qwrzyywwmy3c8hsmtvjj2xp4ee5nvhx5zd7zv6n
+m/84h/1h/0h/0/2 => tb1quhy94hpz2xhypn9jx2407k2s2uu33e2nl2y76n

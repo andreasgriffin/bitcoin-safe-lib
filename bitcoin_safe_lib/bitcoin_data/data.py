@@ -711,6 +711,50 @@ class ConverterDescriptor:
         return self.descriptor.to_string_with_secret()
 
     @classmethod
+    def _try_get_bitcoin_core_import(cls, s: str, network: bdk.Network) -> bdk.Descriptor | None:
+        commands = [
+            match.group(1)
+            for line in s.splitlines()
+            if (
+                match := re.fullmatch(r"[ \t]*(?:bitcoin-cli[ \t]+)?importdescriptors[ \t]+(.+?)[ \t]*", line)
+            )
+        ]
+        if not commands:
+            return None
+        if len(commands) != 1:
+            raise DecodingException("Expected exactly one Bitcoin Core importdescriptors command")
+
+        payload = commands[0]
+        if payload.startswith("\\'") and payload.endswith("\\'"):
+            payload = payload[2:-2]
+        elif payload.startswith("'") and payload.endswith("'"):
+            payload = payload[1:-1]
+        else:
+            raise DecodingException("Bitcoin Core import must contain a quoted JSON array")
+        try:
+            entries = json.loads(payload.replace(r"\*", "*"))
+        except json.JSONDecodeError as exc:
+            raise DecodingException("Invalid Bitcoin Core import JSON") from exc
+        if not isinstance(entries, list) or len(entries) != 2:
+            raise DecodingException("Bitcoin Core import must contain receive and change descriptors")
+
+        descriptors: dict[bool, str] = {}
+        for entry in entries:
+            if (
+                not isinstance(entry, dict)
+                or not isinstance(entry.get("internal"), bool)
+                or not isinstance(entry.get("desc"), str)
+                or entry["internal"] in descriptors
+            ):
+                raise DecodingException("Invalid Bitcoin Core receive or change descriptor")
+            descriptor = cls._try_get_descriptor(entry["desc"], network)
+            if not descriptor:
+                raise DecodingException("Invalid Bitcoin Core descriptor")
+            descriptors[entry["internal"]] = descriptor.to_string_with_secret()
+
+        return cls._try_get_multipath_descriptor("\n".join([descriptors[False], descriptors[True]]), network)
+
+    @classmethod
     def _try_get_descriptor(cls, s, network: bdk.Network) -> bdk.Descriptor | None:
         try:
             descriptor = convert_to_bdk_descriptor(s, network)
@@ -907,6 +951,11 @@ class Data:
         if (not data_type or data_type == DataType.Xpub) and ConverterXpub.is_xpub(s):
             data = ConverterXpub.normalized_to_bip32(s)
             return Data(data, DataType.Xpub, network=network)
+
+        if (not data_type or data_type == DataType.Descriptor) and (
+            descriptor := ConverterDescriptor._try_get_bitcoin_core_import(s, network)
+        ):
+            return Data(descriptor, DataType.Descriptor, network=network)
 
         if (not data_type or data_type == DataType.Descriptor) and (
             descriptor := ConverterDescriptor._try_get_descriptor(s, network)
