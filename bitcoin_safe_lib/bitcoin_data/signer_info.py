@@ -70,6 +70,7 @@ class SignerInfo:
         return network in [
             bdk.Network.REGTEST,
             bdk.Network.TESTNET,
+            bdk.Network.TESTNET4,
             bdk.Network.SIGNET,
         ]
 
@@ -102,6 +103,8 @@ class SignerInfo:
     def hwi_pubkey_provider_to_signer_info(
         cls, hwi_pk_prov: PubkeyProvider, network: bdk.Network, name: str | None = None
     ) -> SignerInfo:
+        if hwi_pk_prov.origin is None:
+            raise ValueError("Signer key origin and fingerprint are required")
         if hwi_pk_prov.extkey:
             is_testnet = hwi_pk_prov.extkey.is_testnet
             if is_testnet != cls._is_testnet(network):
