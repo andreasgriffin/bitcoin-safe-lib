@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 import bdkpython as bdk
 import socks
 
+SOCKS_SCHEMES = {"socks4": socks.SOCKS4, "socks5": socks.SOCKS5, "socks5h": socks.SOCKS5}
+SUPPORTED_SCHEMES = frozenset(SOCKS_SCHEMES) | {"http", "https"}
+
 
 @dataclass
 class ProxyInfo:
@@ -16,14 +19,23 @@ class ProxyInfo:
     scheme: str = "socks5h"
 
     def get_socks_scheme(self) -> int:
-        return socks.SOCKS4 if self.scheme == "socks4" else socks.SOCKS5
+        try:
+            return SOCKS_SCHEMES[self.scheme]
+        except KeyError as exc:
+            raise ValueError(f"Unsupported SOCKS proxy scheme: {self.scheme}") from exc
+
+    def _formatted_host(self) -> str:
+        host = str(self.host)
+        if ":" in host and not (host.startswith("[") and host.endswith("]")):
+            return f"[{host}]"
+        return host
 
     def get_url(self) -> str:
-        return f"{self.scheme}://{self.host}:{self.port}"
+        return f"{self.scheme}://{self._formatted_host()}:{self.port}"
 
     def get_url_no_h(self) -> str:
         scheme = self.scheme[:-1] if self.scheme.endswith("h") else self.scheme
-        return f"{scheme}://{self.host}:{self.port}"
+        return f"{scheme}://{self._formatted_host()}:{self.port}"
 
     def get_requests_proxy_dict(self) -> dict[str, str]:
         return {"http": self.get_url(), "https": self.get_url()}
@@ -33,9 +45,13 @@ class ProxyInfo:
         if "://" not in proxy_url:
             proxy_url = f"{cls.scheme}://{proxy_url}"
         parsed = urlparse(proxy_url)
+        if parsed.scheme not in SUPPORTED_SCHEMES:
+            raise ValueError(f"Unsupported proxy scheme: {parsed.scheme}")
         return cls(host=parsed.hostname, port=parsed.port, scheme=parsed.scheme)
 
     def to_bdk(self) -> bdk.Socks5Proxy:
+        if self.scheme not in ("socks5", "socks5h"):
+            raise ValueError(f"BDK only supports SOCKS5 proxies, got {self.scheme}")
         assert self.host, "No host set"
         assert self.port, "No port set"
         try:
