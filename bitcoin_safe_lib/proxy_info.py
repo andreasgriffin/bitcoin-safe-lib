@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 from socket import SOCK_STREAM, getaddrinfo
+from struct import unpack
 from urllib.parse import quote, unquote, urlparse
 
 import bdkpython as bdk
@@ -29,6 +30,11 @@ class ProxyInfo:
     def _endpoint(self) -> tuple[str, int]:
         if not self.host or not self.host.strip():
             raise ValueError("Proxy host is required")
+        if any(
+            character.isspace() or ord(character) < 32 or ord(character) == 127
+            for character in unquote(self.host)
+        ):
+            raise ValueError("Proxy host must not contain whitespace or control characters")
         if self.port is None or not 1 <= self.port <= 65535:
             raise ValueError("Proxy port must be between 1 and 65535")
         return self.host, self.port
@@ -60,11 +66,19 @@ class ProxyInfo:
 
     @classmethod
     def parse(cls, proxy_url: str) -> "ProxyInfo":
+        if proxy_url != proxy_url.strip() or any(
+            ord(character) < 32 or ord(character) == 127 for character in proxy_url
+        ):
+            raise ValueError(
+                "Proxy URL must not contain leading or trailing whitespace or control characters"
+            )
         if "://" not in proxy_url:
             proxy_url = f"{cls.scheme}://{proxy_url}"
         parsed = urlparse(proxy_url)
         if parsed.scheme not in SUPPORTED_SCHEMES:
             raise ValueError(f"Unsupported proxy scheme: {parsed.scheme}")
+        if parsed.path or parsed.params or "?" in proxy_url or "#" in proxy_url:
+            raise ValueError("Proxy URL must not contain a path, query, or fragment")
         proxy = cls(
             host=parsed.hostname,
             port=parsed.port,
@@ -81,13 +95,15 @@ class ProxyInfo:
         if self.username is not None or self.password is not None:
             raise ValueError("BDK does not support proxy authentication")
         host, port = self._endpoint()
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
         try:
             address = ip_address(host)
         except ValueError:
             address = ip_address(getaddrinfo(host, None, type=SOCK_STREAM)[0][4][0])
-        parts = [
-            int(part, 16 if address.version == 6 else 10)
-            for part in address.exploded.replace(":", ".").split(".")
-        ]
-        ip = bdk.IpAddress.from_ipv4(*parts) if address.version == 4 else bdk.IpAddress.from_ipv6(*parts)
+        ip = (
+            bdk.IpAddress.from_ipv4(*address.packed)
+            if address.version == 4
+            else bdk.IpAddress.from_ipv6(*unpack("!8H", address.packed))
+        )
         return bdk.Socks5Proxy(address=ip, port=port)

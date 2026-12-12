@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pytest
 import socks
+import bdkpython as bdk
 
 from bitcoin_safe_lib.proxy_info import ProxyInfo
 
@@ -114,3 +115,57 @@ def test_bdk_rejects_proxy_authentication() -> None:
         with pytest.raises(ValueError, match="BDK does not support proxy authentication"):
             proxy.to_bdk()
     resolve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("host", "expected_groups"),
+    [
+        ("[::1]", (0, 0, 0, 0, 0, 0, 0, 1)),
+        ("::ffff:192.0.2.1", (0, 0, 0, 0, 0, 0xFFFF, 0xC000, 0x0201)),
+        ("[::ffff:192.0.2.1]", (0, 0, 0, 0, 0, 0xFFFF, 0xC000, 0x0201)),
+    ],
+)
+def test_bdk_converts_ipv6_literals_without_dns(host: str, expected_groups: tuple[int, ...]) -> None:
+    with (
+        patch("bitcoin_safe_lib.proxy_info.getaddrinfo") as resolve,
+        patch.object(bdk.IpAddress, "from_ipv6", wraps=bdk.IpAddress.from_ipv6) as convert,
+    ):
+        proxy = ProxyInfo(host, 9050).to_bdk()
+    assert proxy.port == 9050
+    convert.assert_called_once_with(*expected_groups)
+    resolve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "socks5h:// localhost :9050",
+        "socks5h://local host:9050",
+        "socks5h://%20localhost:9050",
+        "socks5h://local\thost:9050",
+        " socks5h://localhost:9050",
+        "socks5h://localhost:9050 ",
+        "socks5h://localhost:9050/",
+        "socks5h://localhost:9050/path",
+        "socks5h://localhost:9050?query",
+        "socks5h://localhost:9050?",
+        "socks5h://localhost:9050#fragment",
+        "socks5h://localhost:9050#",
+    ],
+)
+def test_parse_rejects_malformed_urls(url: str) -> None:
+    with pytest.raises(ValueError):
+        ProxyInfo.parse(url)
+
+
+def test_direct_proxy_host_rejects_whitespace() -> None:
+    proxy = ProxyInfo(" localhost ", 9050)
+    with pytest.raises(ValueError, match="whitespace"):
+        proxy.get_url()
+    with pytest.raises(ValueError, match="whitespace"):
+        proxy.to_bdk()
+
+
+def test_encoded_delimiters_in_credentials_are_preserved() -> None:
+    url = "socks5h://alice:p%3F%23%2F@localhost:9050"
+    assert ProxyInfo.parse(url).get_url() == url
