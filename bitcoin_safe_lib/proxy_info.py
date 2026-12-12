@@ -1,9 +1,9 @@
 """Shared proxy configuration for HTTP clients and Bitcoin networking."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import ip_address
 from socket import SOCK_STREAM, getaddrinfo
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import bdkpython as bdk
 import socks
@@ -17,6 +17,8 @@ class ProxyInfo:
     host: str | None
     port: int | None
     scheme: str = "socks5h"
+    username: str | None = field(default=None, repr=False)
+    password: str | None = field(default=None, repr=False)
 
     def get_socks_scheme(self) -> int:
         try:
@@ -24,18 +26,34 @@ class ProxyInfo:
         except KeyError as exc:
             raise ValueError(f"Unsupported SOCKS proxy scheme: {self.scheme}") from exc
 
-    def _formatted_host(self) -> str:
-        host = str(self.host)
+    def _endpoint(self) -> tuple[str, int]:
+        if not self.host or not self.host.strip():
+            raise ValueError("Proxy host is required")
+        if self.port is None or not 1 <= self.port <= 65535:
+            raise ValueError("Proxy port must be between 1 and 65535")
+        return self.host, self.port
+
+    def _url(self, scheme: str) -> str:
+        host, port = self._endpoint()
         if ":" in host and not (host.startswith("[") and host.endswith("]")):
-            return f"[{host}]"
-        return host
+            host = f"[{host}]"
+        if self.username is None:
+            if self.password is not None:
+                raise ValueError("Proxy username is required when a password is provided")
+            credentials = ""
+        else:
+            credentials = quote(self.username, safe="")
+            if self.password is not None:
+                credentials += ":" + quote(self.password, safe="")
+            credentials += "@"
+        return f"{scheme}://{credentials}{host}:{port}"
 
     def get_url(self) -> str:
-        return f"{self.scheme}://{self._formatted_host()}:{self.port}"
+        return self._url(self.scheme)
 
     def get_url_no_h(self) -> str:
         scheme = self.scheme[:-1] if self.scheme.endswith("h") else self.scheme
-        return f"{scheme}://{self._formatted_host()}:{self.port}"
+        return self._url(scheme)
 
     def get_requests_proxy_dict(self) -> dict[str, str]:
         return {"http": self.get_url(), "https": self.get_url()}
@@ -47,20 +65,29 @@ class ProxyInfo:
         parsed = urlparse(proxy_url)
         if parsed.scheme not in SUPPORTED_SCHEMES:
             raise ValueError(f"Unsupported proxy scheme: {parsed.scheme}")
-        return cls(host=parsed.hostname, port=parsed.port, scheme=parsed.scheme)
+        proxy = cls(
+            host=parsed.hostname,
+            port=parsed.port,
+            scheme=parsed.scheme,
+            username=unquote(parsed.username) if parsed.username is not None else None,
+            password=unquote(parsed.password) if parsed.password is not None else None,
+        )
+        proxy._endpoint()
+        return proxy
 
     def to_bdk(self) -> bdk.Socks5Proxy:
         if self.scheme not in ("socks5", "socks5h"):
             raise ValueError(f"BDK only supports SOCKS5 proxies, got {self.scheme}")
-        assert self.host, "No host set"
-        assert self.port, "No port set"
+        if self.username is not None or self.password is not None:
+            raise ValueError("BDK does not support proxy authentication")
+        host, port = self._endpoint()
         try:
-            address = ip_address(self.host)
+            address = ip_address(host)
         except ValueError:
-            address = ip_address(getaddrinfo(self.host, None, type=SOCK_STREAM)[0][4][0])
+            address = ip_address(getaddrinfo(host, None, type=SOCK_STREAM)[0][4][0])
         parts = [
             int(part, 16 if address.version == 6 else 10)
             for part in address.exploded.replace(":", ".").split(".")
         ]
         ip = bdk.IpAddress.from_ipv4(*parts) if address.version == 4 else bdk.IpAddress.from_ipv6(*parts)
-        return bdk.Socks5Proxy(address=ip, port=self.port)
+        return bdk.Socks5Proxy(address=ip, port=port)

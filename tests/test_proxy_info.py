@@ -62,3 +62,55 @@ def test_unknown_schemes_are_not_treated_as_socks5() -> None:
     for scheme in ("http", "https", "unknown"):
         with pytest.raises(ValueError, match="Unsupported SOCKS proxy scheme"):
             ProxyInfo("localhost", 9050, scheme).get_socks_scheme()
+
+
+@pytest.mark.parametrize("scheme", ["socks4", "socks5", "socks5h", "http", "https"])
+def test_proxy_authentication_round_trips(scheme: str) -> None:
+    proxy = ProxyInfo.parse(f"{scheme}://ali%40ce:p%3Ass%2F%E2%98%83@[::1]:9050")
+    assert proxy.username == "ali@ce"
+    assert proxy.password == "p:ss/☃"
+    assert proxy.get_url() == f"{scheme}://ali%40ce:p%3Ass%2F%E2%98%83@[::1]:9050"
+    assert proxy.get_requests_proxy_dict()["https"] == proxy.get_url()
+    expected_scheme = "socks5" if scheme == "socks5h" else scheme
+    assert proxy.get_url_no_h() == f"{expected_scheme}://ali%40ce:p%3Ass%2F%E2%98%83@[::1]:9050"
+    assert "ali@ce" not in repr(proxy)
+    assert "p:ss" not in repr(proxy)
+
+
+@pytest.mark.parametrize("userinfo", ["alice", "alice:", ":secret", "alice:secret"])
+def test_authentication_preserves_empty_or_missing_fields(userinfo: str) -> None:
+    url = f"socks5h://{userinfo}@localhost:9050"
+    assert ProxyInfo.parse(url).get_url() == url
+
+
+@pytest.mark.parametrize(
+    ("url", "message"),
+    [
+        ("socks5h://localhost", "Proxy port"),
+        ("socks5h://:9050", "Proxy host"),
+        ("socks5h://localhost:0", "Proxy port"),
+        ("socks5h://localhost:65536", "Port out of range"),
+        ("socks5h://localhost:abc", "Port could not be cast"),
+        ("socks5h://localhost:-1", "Port could not be cast"),
+    ],
+)
+def test_parse_rejects_invalid_endpoints(url: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        ProxyInfo.parse(url)
+
+
+@pytest.mark.parametrize(("host", "port"), [(None, 9050), ("", 9050), ("localhost", None), ("localhost", 0)])
+def test_invalid_direct_endpoints_raise_value_error(host: str | None, port: int | None) -> None:
+    proxy = ProxyInfo(host, port)
+    with pytest.raises(ValueError, match="Proxy (host|port)"):
+        proxy.get_url()
+    with pytest.raises(ValueError, match="Proxy (host|port)"):
+        proxy.to_bdk()
+
+
+def test_bdk_rejects_proxy_authentication() -> None:
+    proxy = ProxyInfo.parse("socks5h://alice:secret@localhost:9050")
+    with patch("bitcoin_safe_lib.proxy_info.getaddrinfo") as resolve:
+        with pytest.raises(ValueError, match="BDK does not support proxy authentication"):
+            proxy.to_bdk()
+    resolve.assert_not_called()
