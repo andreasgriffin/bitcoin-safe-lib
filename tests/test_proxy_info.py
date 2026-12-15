@@ -1,4 +1,6 @@
 from unittest.mock import patch
+from threading import Event
+from time import monotonic
 
 import pytest
 import socks
@@ -24,6 +26,36 @@ def test_bdk_proxy_resolves_host() -> None:
     with patch("bitcoin_safe_lib.proxy_info.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 0))]):
         result = proxy.to_bdk()
     assert result.port == 9050
+
+
+def test_bdk_proxy_dns_timeout_does_not_wait_for_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = Event()
+    release = Event()
+
+    def slow_resolver(*args: object, **kwargs: object) -> list[tuple]:
+        started.set()
+        release.wait(2)
+        return [(2, 1, 6, "", ("127.0.0.1", 0))]
+
+    monkeypatch.setattr("bitcoin_safe_lib.proxy_info.getaddrinfo", slow_resolver)
+    monkeypatch.setattr("bitcoin_safe_lib.proxy_info.DNS_TIMEOUT_SECONDS", 0.05)
+    start = monotonic()
+    try:
+        with pytest.raises(TimeoutError, match="Timed out resolving proxy host"):
+            ProxyInfo("proxy.local", 9050).to_bdk()
+        assert started.is_set()
+        assert monotonic() - start < 1
+    finally:
+        release.set()
+
+
+def test_bdk_proxy_dns_errors_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail_resolver(*args: object, **kwargs: object) -> list[tuple]:
+        raise OSError("DNS unavailable")
+
+    monkeypatch.setattr("bitcoin_safe_lib.proxy_info.getaddrinfo", fail_resolver)
+    with pytest.raises(OSError, match="DNS unavailable"):
+        ProxyInfo("proxy.local", 9050).to_bdk()
 
 
 def test_ipv6_proxy_urls() -> None:

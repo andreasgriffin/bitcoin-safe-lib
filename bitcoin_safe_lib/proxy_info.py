@@ -1,9 +1,12 @@
 """Shared proxy configuration for HTTP clients and Bitcoin networking."""
 
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from ipaddress import ip_address
 from socket import SOCK_STREAM, getaddrinfo
 from struct import unpack
+from threading import Thread
 from urllib.parse import quote, unquote, urlparse
 
 import bdkpython as bdk
@@ -11,6 +14,24 @@ import socks
 
 SOCKS_SCHEMES = {"socks4": socks.SOCKS4, "socks5": socks.SOCKS5, "socks5h": socks.SOCKS5}
 SUPPORTED_SCHEMES = frozenset(SOCKS_SCHEMES) | {"http", "https"}
+DNS_TIMEOUT_SECONDS = 5.0
+
+
+def _resolve_host(host: str) -> str:
+    """Bound the wait for system DNS, even if its resolver cannot be cancelled."""
+    result: Future[str] = Future()
+
+    def resolve() -> None:
+        try:
+            result.set_result(str(getaddrinfo(host, None, type=SOCK_STREAM)[0][4][0]))
+        except Exception as exc:
+            result.set_exception(exc)
+
+    Thread(target=resolve, daemon=True).start()
+    try:
+        return result.result(timeout=DNS_TIMEOUT_SECONDS)
+    except FutureTimeoutError as exc:
+        raise TimeoutError(f"Timed out resolving proxy host {host!r}") from exc
 
 
 @dataclass
@@ -100,7 +121,7 @@ class ProxyInfo:
         try:
             address = ip_address(host)
         except ValueError:
-            address = ip_address(getaddrinfo(host, None, type=SOCK_STREAM)[0][4][0])
+            address = ip_address(_resolve_host(host))
         ip = (
             bdk.IpAddress.from_ipv4(*address.packed)
             if address.version == 4
