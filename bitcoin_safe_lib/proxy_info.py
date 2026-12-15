@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from ipaddress import ip_address
 from socket import SOCK_STREAM, getaddrinfo
 from struct import unpack
-from threading import Thread
+from threading import BoundedSemaphore, Thread
+from time import monotonic
 from urllib.parse import quote, unquote, urlparse
 
 import bdkpython as bdk
@@ -15,10 +16,14 @@ import socks
 SOCKS_SCHEMES = {"socks4": socks.SOCKS4, "socks5": socks.SOCKS5, "socks5h": socks.SOCKS5}
 SUPPORTED_SCHEMES = frozenset(SOCKS_SCHEMES) | {"http", "https"}
 DNS_TIMEOUT_SECONDS = 5.0
+_dns_slot = BoundedSemaphore(1)
 
 
 def _resolve_host(host: str) -> str:
-    """Bound the wait for system DNS, even if its resolver cannot be cancelled."""
+    """Bound DNS waiting and allow at most one outstanding system lookup."""
+    deadline = monotonic() + DNS_TIMEOUT_SECONDS
+    if not _dns_slot.acquire(timeout=DNS_TIMEOUT_SECONDS):
+        raise TimeoutError(f"Timed out resolving proxy host {host!r}")
     result: Future[str] = Future()
 
     def resolve() -> None:
@@ -26,10 +31,16 @@ def _resolve_host(host: str) -> str:
             result.set_result(str(getaddrinfo(host, None, type=SOCK_STREAM)[0][4][0]))
         except Exception as exc:
             result.set_exception(exc)
+        finally:
+            _dns_slot.release()
 
-    Thread(target=resolve, daemon=True).start()
     try:
-        return result.result(timeout=DNS_TIMEOUT_SECONDS)
+        Thread(target=resolve, daemon=True).start()
+    except BaseException:
+        _dns_slot.release()
+        raise
+    try:
+        return result.result(timeout=max(0, deadline - monotonic()))
     except FutureTimeoutError as exc:
         raise TimeoutError(f"Timed out resolving proxy host {host!r}") from exc
 

@@ -31,8 +31,10 @@ def test_bdk_proxy_resolves_host() -> None:
 def test_bdk_proxy_dns_timeout_does_not_wait_for_resolver(monkeypatch: pytest.MonkeyPatch) -> None:
     started = Event()
     release = Event()
+    attempts: list[bool] = []
 
     def slow_resolver(*args: object, **kwargs: object) -> list[tuple]:
+        attempts.append(True)
         started.set()
         release.wait(2)
         return [(2, 1, 6, "", ("127.0.0.1", 0))]
@@ -41,12 +43,16 @@ def test_bdk_proxy_dns_timeout_does_not_wait_for_resolver(monkeypatch: pytest.Mo
     monkeypatch.setattr("bitcoin_safe_lib.proxy_info.DNS_TIMEOUT_SECONDS", 0.05)
     start = monotonic()
     try:
-        with pytest.raises(TimeoutError, match="Timed out resolving proxy host"):
-            ProxyInfo("proxy.local", 9050).to_bdk()
+        for _ in range(4):
+            with pytest.raises(TimeoutError, match="Timed out resolving proxy host"):
+                ProxyInfo("proxy.local", 9050).to_bdk()
         assert started.is_set()
+        assert len(attempts) == 1
         assert monotonic() - start < 1
     finally:
         release.set()
+    assert ProxyInfo("proxy.local", 9050).to_bdk().port == 9050
+    assert len(attempts) == 2
 
 
 def test_bdk_proxy_dns_errors_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
