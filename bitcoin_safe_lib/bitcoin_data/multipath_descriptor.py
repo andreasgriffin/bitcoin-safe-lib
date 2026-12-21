@@ -70,9 +70,15 @@ def convert_to_multipath_descriptor(descriptor_str: str, network: bdk.Network) -
     # Sparrow exports descriptors with suffixless extended keys. Continue to support
     # these exports by treating their keys as account keys with /<0;1>/* branches.
     if (
+        # No keys to adapt, e.g. a keyless policy such as wsh(after(500000))
+        # if supported by the descriptor parser.
         not paths
+        # Different suffixes, e.g. multi(2,xpubA/0/*,xpubB/1/*), would be overwritten.
         or not all(path == paths[0] for path in paths)
+        # Accept only suffixless keys, /0/*, or /1/*; reject e.g. /7/* and /0/5.
+        # HWI represents these allowed suffixes as (deriv_path, ranged) pairs.
         or paths[0] not in [(None, False), ([[0]], True), ([[1]], True)]
+        # A fixed public key, e.g. wpkh(02...83), cannot derive child keys.
         or not all(provider.extkey is not None for provider in providers)
     ):
         raise ValueError(
