@@ -96,7 +96,7 @@ def test_convert_to_multipath_descriptor():
         with pytest.raises(Exception) as exc_info:
             descriptor = convert_to_bdk_descriptor(s, wrong_network)
 
-    # no path
+    # Sparrow exports suffixless extended keys, which must remain supported on both networks.
     do(
         "wpkh([a42c6dd3/84'/1'/0']tpubDDnGNapGEY6AZAdQbfRJgMg9fvz8pUBrLwvyvUqEgcUfgzM6zc2eVK4vY9x9L5FJWdX8WumXuLEDV5zDZnTfbn87vLe9XceCFwTu9so9Kks)",
         is_multipath=False,
@@ -218,6 +218,7 @@ def test_descriptor_master_xpub():
 def test_derivation_path():
     # convert to multipath
     inputs = [
+        # Sparrow exports suffixless extended keys; they must convert to receive and change paths.
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy)""",
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy/0/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy/1/*)""",
@@ -231,6 +232,7 @@ def test_derivation_path():
 
     # convert to multipath
     inputs = [
+        # The same Sparrow suffixless export must also be supported on mainnet.
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM)""",
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM/0/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM/1/*)""",
@@ -277,6 +279,7 @@ def test_jade_format():
 
 
 def test_sparrow_descriptor_qr_export():
+    # Sparrow's QR export omits the derivation suffix and must still be parsed.
     s = "pkh([ff9f466a/44'/1'/0']tpubDDgB8TAzEbPhcj26514bW3efj4F5x9Xni2FiahV9iSnxdr8sjBQr378L5ke1KXMbadBYw5aAUxAKP33j8LD4y1ZRY6cSySfUN6cu832cXiM)#hl2ce2je"
 
     data = Data.from_str(s, network=bdk.Network.REGTEST)
