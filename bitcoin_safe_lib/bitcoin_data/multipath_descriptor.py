@@ -67,14 +67,17 @@ def convert_to_multipath_descriptor(descriptor_str: str, network: bdk.Network) -
 
     providers = get_all_pubkey_providers(parse_descriptor(str(descriptor)))
     paths = [(provider.deriv_path, provider.ranged) for provider in providers]
+    # Sparrow exports descriptors with suffixless extended keys. Continue to support
+    # these exports by treating their keys as account keys with /<0;1>/* branches.
     if (
         not paths
         or not all(path == paths[0] for path in paths)
-        or paths[0] not in [([[0]], True), ([[1]], True)]
+        or paths[0] not in [(None, False), ([[0]], True), ([[1]], True)]
+        or not all(provider.extkey is not None for provider in providers)
     ):
         raise ValueError(
-            "Cannot convert descriptor to multipath: all keys must have the same /0/* or /1/* "
-            "derivation suffix. Other paths would change the descriptor's addresses."
+            "Cannot convert descriptor to multipath: all keys must be extended keys with no suffix, "
+            "or with the same /0/* or /1/* derivation suffix. Other paths would change the descriptor's addresses."
         )
 
     return convert_to_bdk_descriptor(
