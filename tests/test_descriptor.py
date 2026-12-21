@@ -12,7 +12,62 @@ from bitcoin_safe_lib.bitcoin_data.multipath_descriptor import (
     convert_to_multipath_descriptor,
     get_adapted_hwi_descriptor,
     get_all_pubkey_providers,
+    is_valid_descriptor,
 )
+
+
+TEST_XPUB = "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+
+
+@pytest.mark.parametrize("suffix", ["/7/*", "/5/0/*", "/0/5", "", "/*", "/0", "/1/5"])
+def test_multipath_conversion_rejects_other_paths(suffix: str):
+    descriptor = f"wpkh([73c5da0a/84h/0h/0h]{TEST_XPUB}{suffix})"
+    with pytest.raises(ValueError, match="all keys must have the same"):
+        convert_to_multipath_descriptor(descriptor, bdk.Network.BITCOIN)
+    assert not is_valid_descriptor(descriptor, bdk.Network.BITCOIN)
+
+
+@pytest.mark.parametrize("branch", [0, 1])
+def test_multipath_conversion_preserves_original_addresses(branch: int):
+    descriptor_str = f"wpkh([73c5da0a/84h/0h/0h]{TEST_XPUB}/{branch}/*)"
+    original = convert_to_bdk_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    converted = convert_to_multipath_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    selected = converted.to_single_descriptors()[branch]
+    assert [str(original.derive_address(i, bdk.Network.BITCOIN)) for i in range(3)] == [
+        str(selected.derive_address(i, bdk.Network.BITCOIN)) for i in range(3)
+    ]
+
+
+def test_reported_descriptor_address_is_not_replaced():
+    descriptor_str = f"wpkh([73c5da0a/84h/0h/0h]{TEST_XPUB}/7/*)"
+    descriptor = convert_to_bdk_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    assert (
+        str(descriptor.derive_address(0, bdk.Network.BITCOIN)) == "bc1qxu5rhazvzphfvmwjcng5ap5qzfzqvcn6mfv3sm"
+    )
+    with pytest.raises(ValueError, match="would change the descriptor's addresses"):
+        convert_to_multipath_descriptor(descriptor_str, bdk.Network.BITCOIN)
+
+
+def test_multipath_conversion_rejects_mixed_multisig_paths():
+    descriptor = f"wsh(multi(2,{TEST_XPUB}/0/*,{TEST_XPUB}/1/*))"
+    with pytest.raises(ValueError, match="all keys must have the same"):
+        convert_to_multipath_descriptor(descriptor, bdk.Network.BITCOIN)
+
+
+def test_multipath_conversion_preserves_multisig_addresses():
+    descriptor_str = f"wsh(multi(2,{TEST_XPUB}/0/*,{TEST_XPUB}/0/*))"
+    original = convert_to_bdk_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    converted = convert_to_multipath_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    external = converted.to_single_descriptors()[0]
+    assert str(original.derive_address(0, bdk.Network.BITCOIN)) == str(
+        external.derive_address(0, bdk.Network.BITCOIN)
+    )
+
+
+def test_multipath_conversion_preserves_existing_multipath():
+    descriptor_str = f"wpkh({TEST_XPUB}/<5;7>/*)"
+    original = convert_to_bdk_descriptor(descriptor_str, bdk.Network.BITCOIN)
+    assert str(convert_to_multipath_descriptor(descriptor_str, bdk.Network.BITCOIN)) == str(original)
 
 
 def test_convert_to_multipath_descriptor():
@@ -23,7 +78,7 @@ def test_convert_to_multipath_descriptor():
         assert isinstance(descriptor, bdk.Descriptor)
         assert descriptor.is_multipath() == is_multipath
 
-        if not descriptor.is_multipath():
+        if not descriptor.is_multipath() and "/0/*" in s:
             assert convert_to_multipath_descriptor(s, right_network).is_multipath()
 
         with pytest.raises(Exception) as exc_info:
@@ -151,7 +206,6 @@ def test_descriptor_master_xpub():
 def test_derivation_path():
     # convert to multipath
     inputs = [
-        """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy)""",
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy/0/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy/1/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]tpubDEY3tNWvDs8J6xAmwoirxgff61gPN1V6U5numeb6xjvZRB883NPPpRYHt2A6fUE3YyzDLezFfuosBdXsdXJhJUcpqYWF9EEBmWqG3rG8sdy/<0;1>/*)""",
@@ -164,7 +218,6 @@ def test_derivation_path():
 
     # convert to multipath
     inputs = [
-        """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM)""",
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM/0/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM/1/*)""",
         """wpkh([45f35351/48h/1h/0h/2h]xpub6F7kX4BXQmadkhCEFfyfAP9xKH4KPPVvetJWuvTDa5DQQdbsMHhiV9sEnXFvA6iBrXPTHekngbRPwBniUHxCBnbt6HutPKgMwcytd4pjunM/<0;1>/*)""",
@@ -223,12 +276,8 @@ def test_sparrow_descriptor_qr_export():
 def test_sparrow_descriptor_qr_export_to_multi_pathdescriptor():
     s = "pkh([ff9f466a/44'/1'/0']tpubDDgB8TAzEbPhcj26514bW3efj4F5x9Xni2FiahV9iSnxdr8sjBQr378L5ke1KXMbadBYw5aAUxAKP33j8LD4y1ZRY6cSySfUN6cu832cXiM)#hl2ce2je"
 
-    descriptor = convert_to_multipath_descriptor(s, network=bdk.Network.REGTEST)
-
-    assert (
-        str(descriptor)
-        == "pkh([ff9f466a/44'/1'/0']tpubDDgB8TAzEbPhcj26514bW3efj4F5x9Xni2FiahV9iSnxdr8sjBQr378L5ke1KXMbadBYw5aAUxAKP33j8LD4y1ZRY6cSySfUN6cu832cXiM/<0;1>/*)#e666jeka"
-    )
+    with pytest.raises(ValueError, match="/0/\\* or /1/\\*"):
+        convert_to_multipath_descriptor(s, network=bdk.Network.REGTEST)
 
 
 def test_descriptor_parsing():

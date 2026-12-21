@@ -64,13 +64,25 @@ def convert_to_multipath_descriptor(descriptor_str: str, network: bdk.Network) -
     descriptor = convert_to_bdk_descriptor(descriptor_str=descriptor_str, network=network)
     if descriptor.is_multipath():
         return descriptor
-    else:
-        return convert_to_bdk_descriptor(
-            descriptor_str=get_adapted_hwi_descriptor(
-                str(descriptor), new_derivation_path="/<0;1>/*"
-            ).to_string(),
-            network=network,
+
+    providers = get_all_pubkey_providers(parse_descriptor(str(descriptor)))
+    paths = [(provider.deriv_path, provider.ranged) for provider in providers]
+    if (
+        not paths
+        or not all(path == paths[0] for path in paths)
+        or paths[0] not in [([[0]], True), ([[1]], True)]
+    ):
+        raise ValueError(
+            "Cannot convert descriptor to multipath: all keys must have the same /0/* or /1/* "
+            "derivation suffix. Other paths would change the descriptor's addresses."
         )
+
+    return convert_to_bdk_descriptor(
+        descriptor_str=get_adapted_hwi_descriptor(
+            str(descriptor), new_derivation_path="/<0;1>/*"
+        ).to_string(),
+        network=network,
+    )
 
 
 def is_valid_descriptor(descriptor_str: str, network: bdk.Network) -> bool:
