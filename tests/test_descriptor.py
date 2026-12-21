@@ -288,6 +288,7 @@ def test_sparrow_descriptor_qr_export():
 
 
 def test_sparrow_descriptor_qr_export_to_multi_pathdescriptor():
+    # Sparrow exports descriptors with no derivation suffix; these must remain importable.
     s = "pkh([ff9f466a/44'/1'/0']tpubDDgB8TAzEbPhcj26514bW3efj4F5x9Xni2FiahV9iSnxdr8sjBQr378L5ke1KXMbadBYw5aAUxAKP33j8LD4y1ZRY6cSySfUN6cu832cXiM)#hl2ce2je"
 
     descriptor = convert_to_multipath_descriptor(s, network=bdk.Network.REGTEST)
