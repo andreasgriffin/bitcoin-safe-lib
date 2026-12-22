@@ -166,6 +166,12 @@ class Storage:
 
     @staticmethod
     def _fsync_directory(directory: Path) -> None:
+        """Flush the parent directory so the os.replace rename survives a crash or power loss.
+
+        fsync() on the temp file only guarantees the file contents are on disk; on POSIX
+        filesystems the directory entry pointing the wallet filename to the new file may
+        still be buffered in memory until the directory itself is fsynced.
+        """
         if os.name != "posix":
             return
         try:
@@ -175,6 +181,7 @@ class Storage:
         try:
             os.fsync(dir_fd)
         except OSError:
+            # Some filesystems (e.g. certain network mounts) do not support fsync on directories.
             pass
         finally:
             os.close(dir_fd)
