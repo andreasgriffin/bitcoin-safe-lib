@@ -36,6 +36,7 @@ import os
 
 # from https://stackoverflow.com/questions/2490334/simple-way-to-encode-a-string-according-to-a-password
 import secrets
+import tempfile
 from abc import abstractmethod
 from base64 import b64decode
 from base64 import urlsafe_b64decode as b64d
@@ -163,12 +164,49 @@ class Storage:
         """Initialize instance."""
         self.encrypt = Encrypt()
 
-    def save(self, message: str, filename: str, password: str | None = None) -> None:
-        """Save."""
-        token = self.encrypt.password_encrypt(message.encode(), password) if password else message.encode()
+    @staticmethod
+    def _fsync_directory(directory: Path) -> None:
+        if os.name != "posix":
+            return
+        try:
+            dir_fd = os.open(directory, os.O_RDONLY)
+        except OSError:
+            return
+        try:
+            os.fsync(dir_fd)
+        except OSError:
+            pass
+        finally:
+            os.close(dir_fd)
 
-        with open(filename, "wb") as f:
-            f.write(token)
+    def save(self, message: str, filename: str, password: str | None = None) -> None:
+        """Save message atomically so a failed write never truncates the target file."""
+        token = self.encrypt.password_encrypt(message.encode(), password) if password else message.encode()
+        target_path = Path(filename)
+        directory = target_path.parent
+        tmp_path: Path | None = None
+        try:
+            # Write to a temp file in the same directory so os.replace is atomic on the same filesystem.
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=directory,
+                prefix=f".{target_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = Path(tmp_file.name)
+                tmp_file.write(token)
+                tmp_file.flush()
+                os.fsync(tmp_file.fileno())
+            os.replace(tmp_path, target_path)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+        self._fsync_directory(directory)
 
     @classmethod
     def has_password(cls, filename: str) -> bool:

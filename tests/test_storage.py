@@ -1,4 +1,7 @@
+import errno
 import logging
+import os
+import tempfile
 from base64 import urlsafe_b64encode as b64e
 
 import pytest
@@ -105,3 +108,101 @@ def test_load_decrypts_encrypted_file_wrapped_in_whitespace(tmp_path) -> None:
     encrypted.write_bytes(b" \t\n" + encrypted_token + b"\n\t ")
 
     assert Storage().load(str(encrypted), password="pw") == "secret"
+
+
+def test_save_overwrites_atomically_and_leaves_no_temp_files(tmp_path) -> None:
+    wallet_file = tmp_path / "test.wallet"
+    storage = Storage()
+
+    storage.save('{"version": 1}', str(wallet_file))
+    assert storage.load(str(wallet_file)) == '{"version": 1}'
+
+    storage.save('{"version": 2}', str(wallet_file), password="pw")
+    assert storage.load(str(wallet_file), password="pw") == '{"version": 2}'
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["test.wallet"]
+
+
+def test_save_preserves_existing_file_when_disk_full_on_write(tmp_path, monkeypatch) -> None:
+    wallet_file = tmp_path / "test.wallet"
+    original_content = '{"wallet": "original"}'
+    wallet_file.write_text(original_content)
+
+    real_named_temporary_file = tempfile.NamedTemporaryFile
+
+    class FailingWriteFile:
+        def __init__(self, wrapped) -> None:
+            self._wrapped = wrapped
+            self.name = wrapped.name
+
+        def __enter__(self):
+            self._wrapped.__enter__()
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return self._wrapped.__exit__(exc_type, exc, tb)
+
+        def write(self, data: bytes) -> int:
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        def flush(self) -> None:
+            self._wrapped.flush()
+
+        def fileno(self) -> int:
+            return self._wrapped.fileno()
+
+    def failing_temp_file(*args, **kwargs):
+        return FailingWriteFile(real_named_temporary_file(*args, **kwargs))
+
+    monkeypatch.setattr(tempfile, "NamedTemporaryFile", failing_temp_file)
+
+    with pytest.raises(OSError) as exc_info:
+        Storage().save('{"wallet": "updated"}', str(wallet_file))
+
+    assert exc_info.value.errno == errno.ENOSPC
+    assert wallet_file.read_text() == original_content
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["test.wallet"]
+
+
+def test_save_preserves_existing_file_when_disk_full_on_fsync(tmp_path, monkeypatch) -> None:
+    wallet_file = tmp_path / "test.wallet"
+    original_content = '{"wallet": "original"}'
+    wallet_file.write_text(original_content)
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+
+    with pytest.raises(OSError) as exc_info:
+        Storage().save('{"wallet": "updated"}', str(wallet_file))
+
+    assert exc_info.value.errno == errno.ENOSPC
+    assert wallet_file.read_text() == original_content
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["test.wallet"]
+
+
+def test_save_failure_on_new_file_leaves_no_empty_or_temp_file(tmp_path, monkeypatch) -> None:
+    wallet_file = tmp_path / "new.wallet"
+
+    def failing_fsync(fd: int) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(os, "fsync", failing_fsync)
+
+    with pytest.raises(OSError) as exc_info:
+        Storage().save('{"wallet": "new"}', str(wallet_file))
+
+    assert exc_info.value.errno == errno.ENOSPC
+    assert not wallet_file.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_save_bare_filename_in_cwd(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    storage = Storage()
+
+    storage.save('{"wallet": "bare"}', "bare.wallet")
+
+    assert (tmp_path / "bare.wallet").read_text() == '{"wallet": "bare"}'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["bare.wallet"]
