@@ -139,31 +139,35 @@ class SvgTools:
     ) -> str:
         if not icon_basename:
             return ""
+
+        # reading and theming icons happens a lot (e.g. hundreds of times while
+        # opening a wallet in bitcoin-safe), so check the cache before touching
+        # the filesystem. The key contains everything the result depends on, so
+        # no explicit invalidation is needed.
+        color = self._current_color()
+        key = (icon_basename, auto_theme, replace_tuples, color.name(), is_dark_mode())
+        svg_content = self._svg_content_cache.get(key)
+        if svg_content is not None:
+            return svg_content
+
         icon_file = Path(self.get_icon_path(icon_basename))
         if not icon_file.exists():
             return ""
 
-        if icon_file.suffix.lstrip(".") in ["svg", "svgz"]:
-            # reading and theming icons happens a lot (e.g. hundreds of times while
-            # opening a wallet in bitcoin-safe), so cache the result. The key contains
-            # everything the result depends on, so no explicit invalidation is needed.
-            color = self._current_color()
-            key = (icon_basename, auto_theme, replace_tuples, color.name(), is_dark_mode())
-            svg_content = self._svg_content_cache.get(key)
-            if svg_content is None:
-                svg_content = self.read_source_file(str(icon_file))
-
-                if replace_tuples:
-                    for old_text, new_text in replace_tuples:
-                        svg_content = svg_content.replace(old_text, new_text)
-
-                svg_content = self.auto_theme_svg(svg_content, color=color) if auto_theme else svg_content
-                self._svg_content_cache[key] = svg_content
-            if len(self._svg_content_cache) > 1000:
-                self._svg_content_cache.clear()
-            return svg_content
-        else:
+        if icon_file.suffix.lstrip(".") not in ["svg", "svgz"]:
             return ""
+
+        svg_content = self.read_source_file(str(icon_file))
+
+        if replace_tuples:
+            for old_text, new_text in replace_tuples:
+                svg_content = svg_content.replace(old_text, new_text)
+
+        svg_content = self.auto_theme_svg(svg_content, color=color) if auto_theme else svg_content
+        if len(self._svg_content_cache) >= 1000:
+            self._svg_content_cache.clear()
+        self._svg_content_cache[key] = svg_content
+        return svg_content
 
     def get_QIcon(
         self,

@@ -27,7 +27,13 @@ def write_icon(directory: Path, name: str, content: str) -> Path:
 
 def test_get_svg_content_caches_reads(tmp_path: Path, qapp: QApplication) -> None:
     icon_file = write_icon(tmp_path, "icon.svg", "<svg>content</svg>")
-    svg_tools = SvgTools(get_icon_path=lambda basename: str(tmp_path / basename), theme_file=None)
+    path_lookups: list[str] = []
+
+    def counting_get_icon_path(basename: str) -> str:
+        path_lookups.append(basename)
+        return str(tmp_path / basename)
+
+    svg_tools = SvgTools(get_icon_path=counting_get_icon_path, theme_file=None)
 
     with pytest.MonkeyPatch.context() as monkeypatch:
         reads: list[str] = []
@@ -44,6 +50,7 @@ def test_get_svg_content_caches_reads(tmp_path: Path, qapp: QApplication) -> Non
 
     assert first == second == "<svg>content</svg>"
     assert reads == [str(icon_file)]
+    assert path_lookups == ["icon.svg"]
 
 
 def test_get_svg_content_rethemes_on_palette_change(tmp_path: Path, qapp: QApplication) -> None:
