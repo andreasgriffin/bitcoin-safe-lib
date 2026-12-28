@@ -1,6 +1,6 @@
 import re
 
-from PyQt6.QtCore import QCoreApplication
+from PyQt6.QtCore import QCoreApplication, QLocale
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QApplication
 
@@ -29,3 +29,13 @@ def test_decimal_groups_follow_palette() -> None:
             assert re.sub("<[^>]+>", "", text) == format_number(1516185)
     finally:
         app.setPalette(original)
+
+
+def test_bengali_amount_uses_local_digits_throughout() -> None:
+    original = QLocale()
+    try:
+        QLocale.setDefault(QLocale("bn_BD"))
+        assert format_number(125_000, include_decimal_spaces=False) == "০.০০১২৫০০০"
+        assert format_number(-123_456_789) == "-১.২৩ ৪৫৬ ৭৮৯"
+    finally:
+        QLocale.setDefault(original)
