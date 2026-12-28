@@ -35,7 +35,6 @@ import bdkpython as bdk
 from PyQt6.QtCore import QLocale
 from PyQt6.QtGui import QColor
 
-from bitcoin_safe_lib.caching import register_cache
 from bitcoin_safe_lib.gui.qt.i18n import translate
 from bitcoin_safe_lib.gui.qt.util import adjust_brightness, is_dark_mode
 from bitcoin_safe_lib.util import color_format_str
@@ -77,8 +76,6 @@ def format_fee_rate(fee_rate: float, network: bdk.Network, sat_symbol: str = Sat
     return f"{fee} {unit}"
 
 
-# Main formatting function
-@register_cache()
 def format_number(
     number,
     color_formatting: Literal["html", "rich", "bash"] | None = None,
@@ -104,17 +101,19 @@ def format_number(
 
     # Apply color formatting to decimal groups
     if color_formatting:
-        lighter_color = adjust_brightness(QColor(overall_color), 0.3 * (-1 if is_dark_mode() else 1)).name()
-        lightest_color = adjust_brightness(QColor(overall_color), 0.5 * (-1 if is_dark_mode() else 1)).name()
+        dark = is_dark_mode()
+        # Black means inherited text in color_format_str. On a dark background
+        # shade the trailing groups of e.g. 0.01 516 185 down from white.
+        if overall_color == "#000000":
+            base = QColor("white" if dark else "black")
+            offsets = (-0.18, -0.32) if dark else (0.25, 0.4)
+        else:
+            base = QColor(overall_color)
+            offsets = (-0.3, -0.5) if dark else (0.3, 0.5)
 
-        for i in range(len(decimal_groups)):
-            if i == len(decimal_groups) - 1:
-                color = lightest_color
-            elif i == len(decimal_groups) - 2:
-                color = lighter_color
-            else:
-                color = overall_color
-
+        decimal_groups[0] = color_format_str(decimal_groups[0], overall_color, color_formatting)
+        for i, offset in enumerate(offsets, start=1):
+            color = adjust_brightness(base, offset).name()
             decimal_groups[i] = color_format_str(decimal_groups[i], color, color_formatting)
 
     # No color formatting applied if color_formatting is None
