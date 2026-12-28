@@ -85,11 +85,11 @@ def format_number(
     unicode_space_character=None,
 ):
     number = int(number)
-    # Split into integer and decimal parts
-    integer_part, decimal_part = f"{number / 1e8:.8f}".split(".")
-
-    # Format the integer part with commas or OS native separators
-    abs_integer_part_formatted = QLocale().toString(abs(int(integer_part)))
+    locale = QLocale()
+    # Keep all eight digits without adding thousands separators to the fraction.
+    whole, fraction = divmod(abs(number), 100_000_000)
+    abs_integer_part_formatted = locale.toString(whole)
+    decimal_part = "".join(locale.toString(int(digit)) for digit in f"{fraction:08d}")
 
     # Split the decimal part into groups
     decimal_groups = [decimal_part[:2], decimal_part[2:5], decimal_part[5:]]
@@ -131,7 +131,7 @@ def format_number(
     # Combine integer and decimal parts with separator
     int_part = color_format_str(integer_part_formatted, overall_color, color_formatting)
 
-    formatted_number = f"{int_part}{color_format_str(QLocale().decimalPoint(), overall_color, color_formatting)}{decimal_part_formatted}"
+    formatted_number = f"{int_part}{color_format_str(locale.decimalPoint(), overall_color, color_formatting)}{decimal_part_formatted}"
 
     return formatted_number
 
